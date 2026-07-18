@@ -40,7 +40,10 @@ def read_text_capped(path: Path, ctx: ScanContext) -> str | None:
     except OSError as exc:
         ctx.warnings.append(f"skipped {rel(path, ctx)}: unreadable ({exc.__class__.__name__})")
         return None
-    return data.decode("utf-8", errors="replace")
+    # utf-8-sig strips a leading BOM if present (common from Windows editors)
+    # and is otherwise identical to utf-8; errors='replace' keeps malformed
+    # bytes from crashing the scan.
+    return data.decode("utf-8-sig", errors="replace")
 
 
 def rel(path: Path, ctx: ScanContext) -> str:

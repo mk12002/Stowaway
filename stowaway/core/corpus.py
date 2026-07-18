@@ -40,10 +40,19 @@ for _row_i, _row in enumerate(_QWERTY_ROWS):
         if _col < len(_row) - 1:
             neighbors.add(_row[_col + 1])
         for _other_row_i, _other_row in enumerate(_QWERTY_ROWS):
-            if abs(_other_row_i - _row_i) == 1 and _col < len(_other_row):
-                neighbors.add(_other_row[_col])
-                if _col > 0:
+            if abs(_other_row_i - _row_i) == 1:
+                if _col < len(_other_row):
+                    neighbors.add(_other_row[_col])
+                if _col > 0 and _col - 1 < len(_other_row):
                     neighbors.add(_other_row[_col - 1])
+                if _col + 1 < len(_other_row):
+                    neighbors.add(_other_row[_col + 1])
+
+# Physical keyboard adjacency is symmetric; the row-offset construction above
+# is not, so close it under symmetry (e.g. 's' neighbours 'z' AND vice-versa).
+for _a, _neighbors in list(KEYBOARD_ADJACENT.items()):
+    for _b in list(_neighbors):
+        KEYBOARD_ADJACENT.setdefault(_b, set()).add(_a)
 
 # Single-character visual confusables.
 HOMOGLYPH_CHARS: dict[str, set[str]] = {
@@ -120,17 +129,21 @@ def substitution_kind(candidate: str, known: str) -> str:
     """Classify a distance-1 relationship between two names.
 
     Returns one of: 'keyboard', 'homoglyph', 'transposition', 'plain', ''.
-    ('' means the names are not a single-edit pair.)
+    ('' means the names are identical or not a single-edit pair.)
     """
+    if candidate == known:
+        return ""  # identical names are not a squat relationship
     if len(candidate) == len(known):
-        diffs = [i for i, (x, y) in enumerate(zip(candidate, known)) if x != y]
+        diffs = [i for i, (x, y) in enumerate(zip(candidate, known, strict=True)) if x != y]
         if len(diffs) == 1:
             i = diffs[0]
             x, y = candidate[i], known[i]
-            if y in KEYBOARD_ADJACENT.get(x, set()):
-                return "keyboard"
+            # Homoglyph first: a visual confusable (0/o, 1/l) is the more
+            # deliberate squat signal than incidental key adjacency.
             if y in HOMOGLYPH_CHARS.get(x, set()):
                 return "homoglyph"
+            if y in KEYBOARD_ADJACENT.get(x, set()):
+                return "keyboard"
             return "plain"
         if len(diffs) == 2 and diffs[1] == diffs[0] + 1:
             i = diffs[0]

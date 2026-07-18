@@ -1,0 +1,26 @@
+# INERT test fixture lockfile (poetry format). Tampered on purpose.
+[[package]]
+name = "requests"
+version = "2.31.0"
+description = "Python HTTP for Humans."
+optional = false
+python-versions = ">=3.7"
+
+[[package]]
+name = "flask"
+version = "2.3.0"
+description = "A simple framework for building complex web applications."
+optional = false
+python-versions = ">=3.8"
+
+[package.source]
+type = "legacy"
+url = "http://198.51.100.22/simple"
+reference = "internal-mirror"
+
+[[package]]
+name = "ghostlib"
+version = "99.0.0"
+description = "not declared anywhere"
+optional = false
+python-versions = "*"

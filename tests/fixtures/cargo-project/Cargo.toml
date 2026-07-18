@@ -1,0 +1,14 @@
+# INERT test fixture for Stowaway (Cargo).
+[package]
+name = "example-fixture-crate"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+serde = "1.0"
+serdde = "1.0"
+internal-secrets = "0.2"
+
+[build-dependencies]
+cc = "1.0"

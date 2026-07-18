@@ -74,7 +74,7 @@ class PypiEcosystem(Ecosystem):
         if text is None:
             return
         manifest_rel = rel(path, ctx)
-        for line_no, raw in enumerate(text.splitlines(), start=1):
+        for raw in text.splitlines():
             line = raw.split("#", 1)[0].strip()
             if not line or line.startswith(("-", "--")):
                 continue  # options, -r includes, editable installs
@@ -248,6 +248,7 @@ class PypiEcosystem(Ecosystem):
                     continue
                 for kw in node.keywords:
                     if kw.arg == "cmdclass":
+                        segment = ast.get_source_segment(source, kw.value) or "cmdclass=..."
                         ctx.findings.append(
                             Finding(
                                 rule_id="R3-CMD",
@@ -255,9 +256,7 @@ class PypiEcosystem(Ecosystem):
                                 evidence=Evidence(
                                     file_path=file_rel,
                                     line=kw.value.lineno,
-                                    snippet=ast.get_source_segment(source, kw.value)[:200]
-                                    if ast.get_source_segment(source, kw.value)
-                                    else "cmdclass=...",
+                                    snippet=segment[:200],
                                 ),
                                 confidence=Confidence.HIGH,
                                 severity=Severity.MEDIUM,

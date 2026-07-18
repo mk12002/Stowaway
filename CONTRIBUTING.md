@@ -1,0 +1,97 @@
+# Contributing to Stowaway
+
+Thanks for helping harden the software supply chain. Please read the one hard
+rule first.
+
+## The inert-fixture law (non-negotiable)
+
+**Stowaway detects malware. The repository must never contain functional
+malware — not as an example, not commented out, not anywhere.**
+
+Every test fixture is a **benign mimic**: a file that structurally resembles
+an attack pattern but does nothing harmful. Concretely:
+
+- A "network call" is `console.log("simulated-network-call ...")` or a
+  `println!("cargo:warning=simulated...")` — never a real request.
+- A "credential read" is a credential path *inside a string that is printed* —
+  never an `open()`/`readFile` of a real path.
+- An "obfuscated payload" is a base64 literal that decodes to
+  `HARMLESS FIXTURE ...` — never eval'd or exec'd.
+- Fixture package names are obviously synthetic (`example-fixture-pkg`,
+  `expresz`). **Never name a real package as malicious**, anywhere.
+
+This is enforced automatically. `tests/test_inertness_guard.py` scans every
+fixture and fails the build if it finds functional network code, functional
+credential reads, eval/exec of decoded content, or a base64 blob that decodes
+to anything other than the harmless marker. If you add a fixture, the guard
+must still pass. Do not weaken the guard to accommodate a fixture — fix the
+fixture.
+
+Also: **no fabricated threat intelligence.** Do not invent CVE numbers,
+incident names, statistics, or vendor attributions. Detection rules encode
+*pattern knowledge* (obfuscation shapes, suspicious API combinations), which is
+legitimate; invented specifics are not.
+
+## Development setup
+
+```sh
+pip install -e ".[dev]"
+pytest            # 95+ tests, all fixtures inert
+ruff check .      # lint
+mypy stowaway     # type-check
+```
+
+## Adding an ecosystem
+
+Implement the `Ecosystem` ABC in `stowaway/ecosystems/base.py`:
+
+1. Create `stowaway/ecosystems/<name>_eco.py` with a class subclassing
+   `Ecosystem`. Implement `discover`, `parse_manifest`, `parse_lockfile`,
+   `iter_install_scripts`, and (if it has lockfiles) `discover_lockfiles`.
+   Emit `PackageRef`, `LockedPackage`, and `InstallScript` objects onto the
+   `ScanContext`. Parse defensively — use `read_text_capped`, catch parse
+   errors and append a `malformed_finding` (LOW) rather than raising.
+2. Register it in `stowaway/ecosystems/__init__.py` `ALL_ECOSYSTEMS`.
+3. Add a popularity corpus file at `stowaway/data/popularity/<name>.txt`
+   (names only, a version header, no fabricated rankings).
+4. Add an **inert** fixture under `tests/fixtures/<name>-project/` covering a
+   typosquat, a confusion candidate, ecosystem-appropriate install behavior
+   (if the ecosystem has install hooks), and a tampered lockfile.
+5. Add a fixture test in `tests/test_ecosystems.py` asserting exact rule
+   firings, confidences, and severities.
+
+If the ecosystem has no install-time execution vector (like Go), say so
+explicitly in `iter_install_scripts` and document it — an honest scope
+statement is better than an over-applied rule.
+
+## Adding a behavioral rule
+
+Behavioral patterns live in `stowaway/rules/behavior.py` as `_Pattern`
+entries built with `_p(...)`. Each needs:
+
+- a rule id (`R3-Bn` for a new behavior class),
+- a regex and the set of languages it applies to,
+- a base severity and confidence — **be conservative**; a single signal is
+  usually MEDIUM, and CRITICAL is reserved for combinations (see `core/risk.py`
+  escalations),
+- a `CATALOG` entry with a description **and a false-positive note**. The FP
+  note is mandatory: `stowaway rules list` prints it, and calibration is the
+  product.
+
+Then add the pattern to the relevant inert fixture so it is exercised, and add
+an assertion to the fixture test.
+
+## Calibration is the product
+
+A supply-chain scanner that cries wolf gets uninstalled. Before proposing a
+rule that fires at HIGH/CRITICAL, ask: what legitimate package does this? If
+the answer is "many", the rule belongs at MEDIUM or LOW, or only as part of a
+combination escalation. Prefer corroboration (multiple independent rules on one
+package) over turning up the volume on any single heuristic.
+
+## Pull requests
+
+- `ruff check .`, `mypy stowaway`, and `pytest` must all pass.
+- New detection behavior needs a fixture and a test.
+- Keep the runtime dependency list empty unless there is a strong, stated
+  justification — Stowaway's own dependency tree is an attack surface.

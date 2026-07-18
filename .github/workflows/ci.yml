@@ -1,0 +1,41 @@
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ matrix.python }}"
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Type-check
+        run: mypy stowaway
+      - name: Test
+        run: pytest --cov=stowaway --cov-report=term-missing
+      - name: Dogfood — the CRITICAL npm fixture must trip the P0 gate
+        run: |
+          # Stowaway scans its own fixture; the B1+B2 combination is a P0, so
+          # --fail-on P0 must exit 1. Any other exit code fails CI.
+          set +e
+          stowaway scan tests/fixtures/npm-project --internal-prefix mycorp- \
+            --format sarif --out ci-report --fail-on P0 --quiet
+          rc=$?
+          set -e
+          if [ "$rc" -ne 1 ]; then
+            echo "ERROR: expected exit 1 from the P0 gate, got $rc"
+            exit 1
+          fi
+          echo "Gate correctly tripped on the CRITICAL fixture (exit 1)."
+      - name: Dogfood — the clean fixture must pass the gate
+        run: |
+          stowaway scan tests/fixtures/clean-project \
+            --format json --out ci-clean --fail-on P0 --quiet

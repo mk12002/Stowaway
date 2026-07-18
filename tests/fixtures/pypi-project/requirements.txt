@@ -1,0 +1,5 @@
+# INERT test fixture for Stowaway (PyPI).
+requests==2.31.0
+reqeusts==1.0.0
+internal-billing==0.4.2
+flask>=2.0

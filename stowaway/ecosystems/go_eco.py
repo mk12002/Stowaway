@@ -40,7 +40,7 @@ class GoEcosystem(Ecosystem):
         manifest_rel = rel(path, ctx)
         in_require_block = False
         saw_module_or_require = False
-        for line_no, raw in enumerate(text.splitlines(), start=1):
+        for raw in text.splitlines():
             line = raw.split("//", 1)[0].strip()
             if not line:
                 continue

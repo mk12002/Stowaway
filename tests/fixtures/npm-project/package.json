@@ -1,0 +1,19 @@
+{
+  "name": "example-fixture-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "INERT test fixture. All 'malicious' patterns are benign mimics.",
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js",
+    "test": "echo no tests"
+  },
+  "dependencies": {
+    "express": "^4.18.0",
+    "expresz": "^1.0.0",
+    "mycorp-auth": "^2.1.0",
+    "left-pad": "^1.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

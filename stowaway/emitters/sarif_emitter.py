@@ -43,7 +43,7 @@ def _rules_block() -> list[dict]:
                 },
             }
         )
-    rules.sort(key=lambda r: r["id"])
+    rules.sort(key=lambda r: str(r["id"]))
     return rules
 
 

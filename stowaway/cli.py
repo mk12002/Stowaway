@@ -1,0 +1,158 @@
+"""Stowaway CLI.
+
+Exit codes: 0 = success (no gated findings), 1 = --fail-on threshold tripped,
+2 = usage or fatal error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import stowaway
+from stowaway.core.corpus import load_corpus
+from stowaway.core.engine import scan
+from stowaway.core.models import Priority
+from stowaway.emitters import html_emitter, json_emitter, sarif_emitter
+
+_FORMATS = ("json", "html", "sarif", "all")
+_EMITTERS = {
+    "json": (json_emitter.emit, "stowaway-report.json"),
+    "html": (html_emitter.emit, "stowaway-report.html"),
+    "sarif": (sarif_emitter.emit, "stowaway-report.sarif"),
+}
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="stowaway",
+        description=(
+            "Offline software supply-chain integrity scanner: typosquats, "
+            "dependency confusion, malicious install-time behavior, lockfile "
+            "tampering. Static analysis only — scanned code is never executed "
+            "and no network access happens at scan time."
+        ),
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    p_scan = sub.add_parser("scan", help="scan a project directory")
+    p_scan.add_argument("path", nargs="?", default=".", help="project root (default: cwd)")
+    p_scan.add_argument("--format", choices=_FORMATS, default="html")
+    p_scan.add_argument("--out", default="./stowaway-report", help="output directory")
+    p_scan.add_argument(
+        "--fail-on",
+        choices=("P0", "P1", "P2", "P3"),
+        default=None,
+        help="exit non-zero if any package is assessed at or above this priority",
+    )
+    p_scan.add_argument(
+        "--ecosystems",
+        default=None,
+        help="comma-separated subset: npm,pypi,go,cargo (default: all)",
+    )
+    p_scan.add_argument(
+        "--internal-prefix",
+        action="append",
+        default=[],
+        metavar="PREFIX",
+        help="internal package-name prefix (repeatable); enables high-confidence dependency-confusion checks",
+    )
+    p_scan.add_argument("--corpus", default=None, help="directory of <ecosystem>.txt corpus overrides")
+    p_scan.add_argument("--quiet", action="store_true")
+
+    p_rules = sub.add_parser("rules", help="rule catalog commands")
+    p_rules.add_argument("action", choices=("list",))
+
+    sub.add_parser("version", help="print version")
+    return parser
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    root = Path(args.path)
+    if not root.is_dir():
+        print(f"error: {root} is not a directory", file=sys.stderr)
+        return 2
+
+    ecosystems = None
+    if args.ecosystems:
+        ecosystems = [e.strip() for e in args.ecosystems.split(",") if e.strip()]
+        unknown = [e for e in ecosystems if e not in ("npm", "pypi", "go", "cargo")]
+        if unknown:
+            print(f"error: unknown ecosystem(s): {', '.join(unknown)}", file=sys.stderr)
+            return 2
+
+    try:
+        corpus = load_corpus(args.corpus, tuple(args.internal_prefix))
+    except OSError as exc:
+        print(f"error: cannot load corpus: {exc}", file=sys.stderr)
+        return 2
+
+    report = scan(root, corpus, ecosystems)
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    formats = ["json", "html", "sarif"] if args.format == "all" else [args.format]
+    written: list[Path] = []
+    for fmt in formats:
+        emit_fn, filename = _EMITTERS[fmt]
+        out_path = out_dir / filename
+        out_path.write_text(emit_fn(report), encoding="utf-8", newline="\n")
+        written.append(out_path)
+
+    if not args.quiet:
+        counts = report.priority_counts()
+        print(f"stowaway v{report.tool_version} — scanned {root}")
+        print(
+            f"  ecosystems: {', '.join(report.ecosystems_scanned) or 'none detected'}"
+        )
+        print(
+            f"  score {report.project_score}/100 | "
+            f"P0:{counts['P0']} P1:{counts['P1']} P2:{counts['P2']} P3:{counts['P3']} "
+            f"| {len(report.findings)} finding(s)"
+        )
+        for w in report.warnings:
+            print(f"  warning: {w}")
+        for path in written:
+            print(f"  wrote {path}")
+
+    if args.fail_on:
+        threshold = Priority[args.fail_on]
+        gated = report.findings_at_or_above(threshold)
+        if gated:
+            if not args.quiet:
+                print(
+                    f"  FAIL: {gated} package(s) at or above {args.fail_on}",
+                    file=sys.stderr,
+                )
+            return 1
+    return 0
+
+
+def _cmd_rules_list() -> int:
+    from stowaway.rules import rule_catalog
+
+    print("Stowaway rule catalog\n")
+    for entry in rule_catalog():
+        print(f"{entry['id']:12s} {entry['name']}")
+        print(f"{'':12s} {entry['description']}")
+        print(f"{'':12s} False positives: {entry['fp_note']}\n")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "version":
+        print(f"stowaway {stowaway.__version__}")
+        return 0
+    if args.command == "rules":
+        return _cmd_rules_list()
+    if args.command == "scan":
+        return _cmd_scan(args)
+    parser.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -101,6 +101,23 @@ class Finding:
             self.message,
         )
 
+    def fingerprint(self) -> str:
+        """Stable, location-independent identity for a finding, used for
+        baseline suppression and SARIF partialFingerprints. Deliberately
+        excludes the line number and free-text message so that reformatting a
+        manifest or reword­ing a message does not churn the fingerprint."""
+        import hashlib
+
+        basis = "\x1f".join(
+            (
+                self.rule_id,
+                self.package.ecosystem,
+                self.package.normalized,
+                self.evidence.file_path,
+            )
+        )
+        return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
+
 
 @dataclass(frozen=True)
 class RiskAssessment:

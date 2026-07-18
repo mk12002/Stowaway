@@ -55,8 +55,8 @@ CATALOG = [
     {
         "id": "R3-B5",
         "name": "Payload drop",
-        "description": "Writing executable files, chmod +x, or spawning shells from install context.",
-        "fp_note": "Legitimate toolchain setup does this too; MEDIUM confidence alone.",
+        "description": "Writing executable files, chmod +x, or spawning shells from install context; also base64/hex literals that statically decode to an executable or archive (magic-byte check, HIGH confidence).",
+        "fp_note": "chmod/shell-spawn happen in legitimate toolchain setup (MEDIUM). A literal decoding to a native binary in an install hook is rarely innocent (HIGH).",
     },
     {
         "id": "R3-B6",
@@ -292,6 +292,99 @@ def shannon_entropy(s: str) -> float:
     return -sum((c / n) * math.log2(c / n) for c in counts.values())
 
 
+# Decoded-payload inspection (B5): statically decode long base64/hex literals
+# and check the FIRST bytes against known executable / archive magic numbers.
+# The blob is decoded, never executed. A decoded native binary or archive in an
+# install hook is a far stronger signal than raw entropy — this is the check
+# GuardDog and OSSGadget both perform.
+_B64_LITERAL_RE = re.compile(r"""['"]([A-Za-z0-9+/]{40,}={0,2})['"]""")
+_HEX_LITERAL_RE = re.compile(r"""['"]((?:[0-9a-fA-F]{2}){20,})['"]""")
+
+# (magic bytes, human label). Checked as a prefix of the decoded content.
+_MAGIC_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"MZ", "a Windows PE/DOS executable"),
+    (b"\x7fELF", "a Linux ELF executable"),
+    (b"\xca\xfe\xba\xbe", "a Mach-O / Java class binary"),
+    (b"\xcf\xfa\xed\xfe", "a Mach-O executable"),
+    (b"\xfe\xed\xfa\xce", "a Mach-O executable"),
+    (b"PK\x03\x04", "a ZIP archive"),
+    (b"\x1f\x8b", "a gzip stream"),
+    (b"BZh", "a bzip2 stream"),
+    (b"\xfd7zXZ", "an xz stream"),
+    (b"7z\xbc\xaf", "a 7-Zip archive"),
+    (b"#!", "a script with a shebang"),
+)
+
+
+def _decode_b64(blob: str) -> bytes | None:
+    import base64
+    import binascii
+
+    try:
+        return base64.b64decode(blob, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _decode_hex(blob: str) -> bytes | None:
+    try:
+        return bytes.fromhex(blob)
+    except ValueError:
+        return None
+
+
+def _match_magic(decoded: bytes) -> str | None:
+    for magic, label in _MAGIC_SIGNATURES:
+        if decoded.startswith(magic):
+            return label
+    return None
+
+
+def _scan_decoded_payloads(script: InstallScript) -> list[Finding]:
+    """Decode long base64/hex literals and flag ones that unpack to an
+    executable or archive. Offline, static — nothing is run."""
+    findings: list[Finding] = []
+    fired: set[int] = set()
+    for regex, decoder in ((_B64_LITERAL_RE, _decode_b64), (_HEX_LITERAL_RE, _decode_hex)):
+        for m in regex.finditer(script.source):
+            decoded = decoder(m.group(1))
+            if not decoded:
+                continue
+            label = _match_magic(decoded)
+            if label is None:
+                continue
+            line = _line_of(script.source, m.start())
+            if script.line_offset and line == 1:
+                line = script.line_offset
+            if line in fired:
+                continue
+            fired.add(line)
+            findings.append(
+                Finding(
+                    rule_id="R3-B5",
+                    package=script.package,
+                    evidence=Evidence(
+                        file_path=script.file_path,
+                        line=line,
+                        snippet=f"embedded literal decodes to {label} "
+                        f"(magic {decoded[:4].hex()})",
+                    ),
+                    confidence=Confidence.HIGH,
+                    severity=Severity.HIGH,
+                    message=(
+                        f"install-time code embeds a literal that decodes to "
+                        f"{label} (origin: {script.origin})"
+                    ),
+                    remediation=(
+                        "A native binary or archive packed into an install "
+                        "hook is a payload-drop pattern; do not install "
+                        "without extracting and examining it (offline)."
+                    ),
+                )
+            )
+    return findings
+
+
 def _line_of(source: str, index: int) -> int:
     return source.count("\n", 0, index) + 1
 
@@ -334,6 +427,9 @@ def _scan_script(script: InstallScript) -> list[Finding]:
                 )
             )
             break  # one finding per pattern per script keeps output readable
+
+    # Decoded-payload magic-byte inspection (stronger than entropy).
+    findings.extend(_scan_decoded_payloads(script))
 
     # Entropy heuristic, scoped to short scripts.
     if len(script.source) <= _ENTROPY_MAX_SCRIPT:

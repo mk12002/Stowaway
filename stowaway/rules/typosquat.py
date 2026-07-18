@@ -1,21 +1,28 @@
 """R1 — Typosquatting.
 
 For every declared dependency not itself in the corpus, compare against the
-corpus for its ecosystem: Damerau-Levenshtein distance 1-2 with a
-length-scaled threshold, keyboard-adjacency and homoglyph substitutions
-weighted above plain edits, separator variants, and npm scope-strip tricks.
+corpus for its ecosystem using two complementary detectors, grounded in the
+SpellBound / TypoGard / TypoSmart typosquatting literature:
 
-Confidence gradient (encoded, not prose): distance-1 keyboard-adjacent or
-homoglyph to a top-100 package -> HIGH; distance-1 plain -> MEDIUM;
-distance-2 -> LOW. Both endpoints being corpus-known is NOT a finding —
-that's just two real packages.
+  * lexical edit distance — Damerau-Levenshtein 1-2 with a length-scaled
+    threshold; keyboard-adjacency, homoglyph, and transposition substitutions
+    weighted above plain edits;
+  * structural transformations that edit distance misses — prefix/suffix
+    augmentation (dateutil -> python3-dateutil), token reordering
+    (python-nmap -> nmap-python), pluralization (color -> colors), and
+    delimiter-only variants; plus the npm scope-strip trick.
+
+Confidence gradient (encoded, not prose): a distance-1 keyboard/homoglyph/
+delimiter/affix substitution to a top-100 package -> HIGH; softer structural
+kinds (reorder, pluralize) -> MEDIUM/LOW; distance-2 -> LOW. The suspect must
+NOT itself be corpus-known — this is the offline analogue of the "popularity
+gap" the literature relies on to keep false positives low.
 """
 
 from __future__ import annotations
 
 from stowaway.core.corpus import (
     Corpus,
-    fold_separators,
     normalize_name,
     strip_npm_scope,
     substitution_kind,
@@ -34,13 +41,16 @@ CATALOG = [
         "name": "Typosquatting",
         "description": (
             "Dependency name is within 1-2 edits of a widely known package "
-            "(keyboard-adjacent/homoglyph/transposition/separator variants "
-            "weighted higher) but is not itself a known package."
+            "(keyboard-adjacent/homoglyph/transposition weighted higher), or a "
+            "structural variant of one (prefix/suffix augmentation, token "
+            "reordering, pluralization, delimiter change, npm scope-strip), but "
+            "is not itself a known package."
         ),
         "fp_note": (
             "Legitimate forks and scoped re-publishes sit near famous names; "
-            "short names collide innocently. Distance-2 matches are LOW "
-            "confidence by design."
+            "short names collide innocently; a brand may legitimately publish "
+            "'name-js'. Distance-2 and soft structural matches (reorder, "
+            "pluralize) are LOW confidence by design."
         ),
     },
 ]
@@ -75,15 +85,12 @@ def run(ctx: ScanContext, corpus: Corpus) -> list[Finding]:
                     continue
             candidates.append((known_raw, dist, kind))
 
-        # Separator variant: exact match after folding separators, in an
-        # ecosystem where separators are significant (npm/go/cargo).
-        if ctx.ecosystem != "pypi":
-            folded = fold_separators(query)
-            if folded != query:
-                for known_raw in corpus.names(ctx.ecosystem):
-                    if fold_separators(normalize_name(known_raw, ctx.ecosystem)) == folded:
-                        candidates.append((known_raw, 1, "separator"))
-                        break
+        # Structural transformations that edit distance alone misses, grounded
+        # in the SpellBound / TypoSmart taxonomy: prefix/suffix augmentation,
+        # token reordering, pluralization, and delimiter-only variants. These
+        # are logically single transformations, so they enter as distance 1.
+        for known_raw, kind in corpus.structural_nearest(dep.name, ctx.ecosystem):
+            candidates.append((known_raw, 1, kind))
 
         # npm scope-strip trick: `types-lodash` mimicking `@types/lodash`
         # (and the reverse).
@@ -99,7 +106,17 @@ def run(ctx: ScanContext, corpus: Corpus) -> list[Finding]:
             continue
         # Report only the strongest match per dependency: nearest first, then
         # weighted kind, then fame.
-        kind_weight = {"keyboard": 0, "homoglyph": 0, "separator": 0, "scope-strip": 0, "transposition": 1, "plain": 2}
+        kind_weight = {
+            "keyboard": 0,
+            "homoglyph": 0,
+            "delimiter": 0,
+            "scope-strip": 0,
+            "affix": 0,
+            "transposition": 1,
+            "reorder": 1,
+            "pluralize": 2,
+            "plain": 2,
+        }
         candidates.sort(
             key=lambda c: (c[1], kind_weight.get(c[2], 3), corpus.rank(c[0], ctx.ecosystem) or 10_000)
         )
@@ -110,9 +127,26 @@ def run(ctx: ScanContext, corpus: Corpus) -> list[Finding]:
         seen.add(key)
 
         top_tier = corpus.is_top_tier(known_raw, ctx.ecosystem)
-        strong_kind = kind in ("keyboard", "homoglyph", "separator", "scope-strip", "transposition")
+        # "Strong" kinds are deliberate, low-ambiguity transformations.
+        strong_kind = kind in (
+            "keyboard",
+            "homoglyph",
+            "delimiter",
+            "scope-strip",
+            "transposition",
+            "affix",
+        )
+        # "Soft" kinds have plausible innocent explanations (a fork that
+        # reorders words, a legitimately pluralized name).
+        soft_kind = kind in ("reorder", "pluralize")
         if dist == 1 and strong_kind and top_tier:
             confidence, severity = Confidence.HIGH, Severity.HIGH
+        elif dist == 1 and soft_kind:
+            confidence, severity = (
+                (Confidence.MEDIUM, Severity.MEDIUM)
+                if top_tier
+                else (Confidence.LOW, Severity.LOW)
+            )
         elif dist == 1 and (strong_kind or top_tier):
             confidence, severity = Confidence.MEDIUM, Severity.MEDIUM
         elif dist == 1:
@@ -124,8 +158,11 @@ def run(ctx: ScanContext, corpus: Corpus) -> list[Finding]:
             "keyboard": "a keyboard-adjacent substitution",
             "homoglyph": "a visually confusable substitution",
             "transposition": "a character transposition",
-            "separator": "a separator variant",
+            "delimiter": "a delimiter variant",
             "scope-strip": "a scope-stripped imitation",
+            "affix": "a prefix/suffix augmentation",
+            "reorder": "a reordering of the same name parts",
+            "pluralize": "a pluralization",
             "plain": f"{dist} edit(s)",
         }[kind]
         findings.append(

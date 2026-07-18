@@ -10,6 +10,7 @@ from stowaway.core.models import Finding, Report, RiskAssessment
 
 def _finding_dict(f: Finding) -> dict:
     return {
+        "fingerprint": f.fingerprint(),
         "rule_id": f.rule_id,
         "package": {
             "name": f.package.name,

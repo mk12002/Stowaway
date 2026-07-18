@@ -36,10 +36,23 @@ legitimate; invented specifics are not.
 
 ```sh
 pip install -e ".[dev]"
-pytest            # 95+ tests, all fixtures inert
+pytest            # 118 tests, all fixtures inert
 ruff check .      # lint
 mypy stowaway     # type-check
 ```
+
+Where the moving parts live:
+
+- **Name-matching machinery** (edit distance, keyboard/homoglyph tables, and
+  the structural transformations — affix augmentation, token reordering,
+  pluralization, delimiter folding) is in `stowaway/core/corpus.py`; R1 in
+  `stowaway/rules/typosquat.py` consumes it.
+- **Behavioral patterns** (B1–B6) and the decoded-payload magic-byte inspector
+  are in `stowaway/rules/behavior.py`; the B7 combination escalation lives in
+  `stowaway/core/risk.py`.
+- **Baseline suppression** (VEX-lite) is `stowaway/core/baseline.py`; findings
+  carry a stable `fingerprint()` (in `stowaway/core/models.py`) used for both
+  suppression and SARIF `partialFingerprints`.
 
 ## Adding an ecosystem
 

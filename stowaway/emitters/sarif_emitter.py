@@ -76,6 +76,7 @@ def to_dict(report: Report) -> dict:
                     }
                 }
             ],
+            "partialFingerprints": {"stowawayFingerprint/v1": f.fingerprint()},
             "properties": {
                 "package": f.package.name,
                 "ecosystem": f.package.ecosystem,

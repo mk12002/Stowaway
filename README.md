@@ -1,21 +1,57 @@
 # Stowaway
 
-**Offline software supply-chain integrity scanner.**
+**Offline software supply-chain integrity scanner** — catches the attacks that
+have no CVE: typosquatting, dependency confusion, malicious install-time
+behavior, and lockfile tampering, across **npm, PyPI, Go, and Cargo**.
 
-The supply-chain threat in three sentences: attackers publish **typosquats** —
-packages one keystroke away from famous names — and wait for a mistyped
-`npm install`. They exploit **dependency confusion**, registering your internal
-package names on public registries so resolvers fetch their code instead of
-yours. And they hide **install-hook malware** — code that runs the moment a
-package is installed, before you ever import it — behind obfuscation and
-tampered lockfiles.
+<p>
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
+  <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green">
+  <img alt="Runtime deps: 0" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen">
+  <img alt="Tests: 118" src="https://img.shields.io/badge/tests-118%20passing-brightgreen">
+  <img alt="Offline" src="https://img.shields.io/badge/network%20at%20scan-none-brightgreen">
+</p>
 
-Stowaway statically analyzes a project's dependency manifests, lockfiles, and
-install-time code across **npm, PyPI, Go, and Cargo**, and detects the attack
-patterns advisory databases miss. It is fully **offline** (no network access
-at scan time), fully **static** (scanned code is never executed), and
-**deterministic** (same input, byte-identical output). It complements CVE/SCA
-scanners; it does not replace them.
+![Stowaway HTML report — executive summary and findings table](docs/images/report-hero.png)
+
+> The threat in three sentences: attackers publish **typosquats** — packages one
+> keystroke from famous names — and wait for a mistyped install. They exploit
+> **dependency confusion**, registering your *internal* package names on public
+> registries so resolvers fetch their code instead of yours. And they hide
+> **install-hook malware** — code that runs the moment a package is installed,
+> before you ever `import` it — behind obfuscation and tampered lockfiles.
+
+Stowaway is fully **offline** (zero network I/O at scan time), fully **static**
+(scanned code is never executed), and **deterministic** (same input →
+byte-identical output). It emits **JSON, self-contained HTML, and SARIF 2.1.0**
+with a `--fail-on` CI merge gate. It complements CVE/SCA scanners — it does not
+replace them (see [docs/COMPARISON.md](docs/COMPARISON.md)).
+
+---
+
+## See it work
+
+```sh
+stowaway scan . --format all --fail-on P0 --internal-prefix mycorp-
+```
+
+![Terminal: a scan that trips the P0 gate](docs/images/terminal.svg)
+
+The scan finds two P0 packages: one whose install hook combines an install-time
+network call with bulk environment harvesting (escalated to **CRITICAL**) and
+also embeds a base64 literal that decodes to an ELF binary; and an internal
+package name that resolves from the public registry (dependency confusion). The
+non-zero exit code blocks the merge.
+
+## How it works
+
+![Stowaway scan pipeline](docs/images/architecture.svg)
+
+A single pass: walk the tree (excluding vendored trees and `.gitignore`d paths,
+with size caps), hand each ecosystem's manifests/lockfiles/install-hooks to its
+parser, run all five rule families over the resulting `ScanContext`, fold the
+findings into per-package priorities via the risk model, and emit. Every stage
+is offline and deterministic; nothing scanned is ever executed.
 
 ## Install
 
@@ -37,9 +73,13 @@ stowaway scan .
 # Everything, all formats, CI gate on P0 findings
 stowaway scan . --format all --out ./stowaway-report --fail-on P0
 
-# Tell Stowaway about your internal package namespace to enable
-# high-confidence dependency-confusion checks
+# Tell Stowaway about your internal namespace for high-confidence
+# dependency-confusion checks (repeatable)
 stowaway scan . --internal-prefix mycorp- --internal-prefix @mycorp/
+
+# Accept reviewed findings so CI stays green without lowering the gate
+stowaway scan . --write-baseline .stowaway-baseline.json   # once, then edit reasons
+stowaway scan . --baseline .stowaway-baseline.json --fail-on P0
 
 # See every rule and its false-positive characteristics
 stowaway rules list
@@ -48,100 +88,143 @@ stowaway rules list
 Exit codes: `0` clean (or below the `--fail-on` threshold), `1` gate tripped,
 `2` usage error.
 
-## What a report tells you
+## Detection rules
 
-Each finding carries: the **rule** that fired, the **package**, concrete
-**evidence** (file:line and the matched snippet), a **severity**
-(INFO..CRITICAL), a **confidence** (LOW/MEDIUM/HIGH — heuristics are
-probabilistic and Stowaway says so), and a concrete **remediation** (e.g.
-*remove `requets`; pin the intended `requests`*).
+| Rule | Detects | Grounded in |
+|---|---|---|
+| **R1** Typosquatting | Damerau-Levenshtein distance 1–2 (length-scaled), keyboard adjacency, homoglyphs, transpositions — **plus structural transforms**: prefix/suffix augmentation (`dateutil`→`python3-dateutil`), token reordering (`python-nmap`→`nmap-python`), pluralization, delimiter changes, npm scope-strip | SpellBound / TypoGard / TypoSmart |
+| **R2** Dependency confusion | internal-namespace names resolvable from public registries (`--internal-prefix`); mixed-registry lockfiles | — |
+| **R3** Install-time behavior (B1–B7) | network at install, env harvesting, credential-path access, obfuscation, payload drop (incl. **decoded-payload magic-byte** detection), persistence — with pair-wise **combination escalation** to CRITICAL | GuardDog / OSSGadget |
+| **R4** Lockfile integrity | manifest↔lock drift, missing/downgraded integrity hashes, registry-URL anomalies (http, IP-literal, non-standard) | — |
+| **R5** Structural signals | implausible version jumps (the "99.99.99" confusion shape), deep transitive chains | — |
 
-Per-package findings are combined into a **priority** (P0..P3):
+`stowaway rules list` prints the full catalog with each rule's false-positive
+notes. The complete `(rule combination → priority)` truth table is the
+specification for the risk model and lives in
+[`tests/test_risk.py`](tests/test_risk.py).
 
-- Combination escalations resolve first: install-time **network access plus
-  environment harvesting in the same script** is the classic exfiltration
-  shape and escalates straight to CRITICAL/P0, even though each signal alone
-  is often innocent.
-- Corroboration outranks isolated signals: two independent MEDIUM findings on
-  one package beat one low-confidence HIGH.
-- The project-level **risk score** (0–100) uses a transparent formula printed
-  in every report footer: `100 − 40·P0 − 15·P1 − 5·P2 − 1·P3`, floored at 0.
+### How findings become priorities
 
-### Sample walkthrough
+- **Combination escalations resolve first.** Install-time network access *plus*
+  environment harvesting in the same script is the classic exfiltration shape
+  and escalates straight to CRITICAL / P0 — even though each signal alone is
+  often innocent (telemetry, a native-module binary download).
+- **Corroboration outranks isolated signals.** Two independent MEDIUM findings
+  on one package beat one low-confidence HIGH.
+- **The project score** (0–100) uses a transparent formula printed in every
+  report footer: `100 − 40·P0 − 15·P1 − 5·P2 − 1·P3`, floored at 0.
 
-Running `stowaway scan tests/fixtures/npm-project --format html` against the
-bundled (inert) demonstration fixture produces a report showing:
+Every finding carries a **confidence** (LOW/MEDIUM/HIGH) because heuristics are
+probabilistic — and Stowaway says so. Low-confidence rows read "verify", not
+"block". Calibration is the point: see [docs/COMPARISON.md](docs/COMPARISON.md) for how
+this maps to the typosquatting-detection literature.
 
-1. **Executive band** — score, P0–P3 counts, one-line headline.
-2. **Findings table** — the fixture's `postinstall` script trips R3-B1
-   (network API at install) and R3-B2 (bulk environment enumeration); because
-   both fire in the *same script*, the risk model escalates the package to
-   CRITICAL/P0 with the escalation named in the "rules fired" column.
-3. **Lockfile findings** — a dependency resolving from an IP-literal
-   `http://` URL (R4-REGISTRY), a sha1 integrity downgrade (R4-HASH), and a
-   ghost package present in the lock but never declared (R4-DRIFT).
-4. **Typosquat** — `expresz` flagged as one keyboard-adjacent edit from
-   `express`, with remediation naming the intended package.
-5. **Methodology footer** — the scoring formula and the limitations below.
+## Output formats
 
-## Rules
-
-| Rule | Detects |
-|---|---|
-| R1 | Typosquatting: Damerau-Levenshtein distance 1–2 vs a bundled popularity corpus, keyboard-adjacency, homoglyphs, separator variants, npm scope-strip tricks |
-| R2 | Dependency confusion: internal-namespace names resolvable from public registries; mixed-registry lockfiles |
-| R3 (B1–B7) | Install-time behavior: network at install, env harvesting, credential-path access, obfuscation, payload drop, persistence — with pair-wise escalation |
-| R4 | Lockfile integrity: manifest↔lock drift, missing/downgraded integrity hashes, registry URL anomalies |
-| R5 | Structural signals: implausible version jumps (the "99.99.99" confusion shape), deep transitive chains |
-
-`stowaway rules list` prints the full catalog including each rule's
-false-positive notes.
-
-## The popularity corpus
-
-Typosquat detection compares names against bundled per-ecosystem lists of
-widely known packages (`stowaway/data/popularity/*.txt`) — names only, no
-fabricated rankings. **A stale corpus degrades typosquat recall**; the corpus
-is versioned, and you can supply your own with `--corpus DIR` (a directory
-containing any of `npm.txt`, `pypi.txt`, `go.txt`, `cargo.txt`).
+- **JSON** — canonical, deterministic, every finding with a stable
+  `fingerprint`, `rule_id`, `evidence` (file:line + inert snippet),
+  `confidence`, `severity`, and `remediation`.
+- **HTML** — a single self-contained file (inline CSS, **no external
+  requests**), readable by a security lead: executive band, findings table with
+  confidence visibly marked, per-ecosystem breakdown, full findings with
+  evidence and concrete remediation, methodology + limitations footer. Shown at
+  the top of this README — that is a real, unedited screenshot.
+- **SARIF 2.1.0** — one rule per detection rule, results with `level`,
+  physical locations, and `partialFingerprints` for GitHub code-scanning dedup.
 
 ## Using Stowaway as a CI gate
 
 ```yaml
 - name: Supply-chain gate
   run: |
-    pip install stowaway  # or: pip install -e path/to/stowaway
+    pip install stowaway            # or: pip install -e path/to/stowaway
     stowaway scan . --format sarif --out reports --fail-on P0
+- uses: github/codeql-action/upload-sarif@v3   # optional: surface in code scanning
+  with: { sarif_file: reports/stowaway-report.sarif }
 ```
 
-The SARIF output is GitHub code-scanning compatible
-(`reports/stowaway-report.sarif`).
+A `--baseline` file lets a team acknowledge specific reviewed findings (each
+with a written reason) so CI stays intentionally green for *accepted* risk
+without weakening the gate for *new* findings.
+
+## Performance
+
+Measured on the reference machine (Python 3.11, cold corpus warmed once):
+
+| Workload | Time |
+|---|---|
+| Typical project (npm fixture: manifest + lockfile + install hook) | ~13 ms |
+| 5,000-package lockfile | ~1.0 s |
+| Bundled popularity corpus | 782 names across 4 ecosystems |
+
+No network round-trips means latency is CPU-bound and identical offline.
+
+**Calibration on real projects:** scanned against the unmodified upstream
+manifests of Flask, Express, ripgrep, and kubectl — **153 real dependencies
+across all four ecosystems — Stowaway produced 0 false positives** (every project
+scored 100/100). Details and reproduction steps in
+[docs/CALIBRATION.md](docs/CALIBRATION.md).
+
+## The popularity corpus
+
+Typosquat detection compares names against bundled per-ecosystem lists of widely
+known packages (`stowaway/data/popularity/*.txt`) — names only, no fabricated
+rankings. **A stale corpus degrades typosquat recall**; the corpus is versioned,
+and you can supply your own with `--corpus DIR` (a directory containing any of
+`npm.txt`, `pypi.txt`, `go.txt`, `cargo.txt`).
 
 ## Extending
 
 Adding an ecosystem means implementing the four-method `Ecosystem` ABC
-(`stowaway/ecosystems/base.py`); adding a behavioral rule means adding a
-pattern entry in `stowaway/rules/behavior.py`. See `CONTRIBUTING.md` —
-including the **inert-fixture policy**, which is a hard rule.
+([`stowaway/ecosystems/base.py`](stowaway/ecosystems/base.py)); adding a
+behavioral rule means adding a pattern entry in
+[`stowaway/rules/behavior.py`](stowaway/rules/behavior.py). See
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — including the **inert-fixture policy**,
+which is a hard rule enforced by an automated guard test.
+
+## Safety of this repository
+
+Stowaway detects malware; the repository contains **none**. Every test fixture
+is a **benign mimic** — a file that structurally resembles an attack pattern but
+does nothing harmful (a `postinstall` that `console.log`s `"simulated-network-
+call"`; a base64 blob that decodes to `HARMLESS FIXTURE …`). This is enforced by
+[`tests/test_inertness_guard.py`](tests/test_inertness_guard.py), which scans the
+repo's own fixtures and fails the build on any functional network code,
+credential read, `eval`/`exec` of decoded content, or a base64 blob that decodes
+to anything but the harmless marker. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Limitations — read this
 
-- **Offline by design.** Registry-metadata signals (maintainer changes,
-  publish timestamps, download counts) require network access and are out of
-  scope. They are documented as such — never simulated.
+- **Offline by design.** Registry-metadata signals (maintainer changes, publish
+  timestamps, download counts) require network access and are out of scope —
+  documented, never simulated. Tools like GuardDog and Packj cover that layer.
 - **Static by design.** Determined obfuscation can evade static patterns; the
-  arms race structurally favors attackers over time. Stowaway raises the cost
-  of the common shapes; it cannot see through everything.
-- **Heuristics produce false positives.** That is why every finding carries a
-  confidence mark and every rule documents its false-positive modes.
-  Calibration is a feature: low-confidence findings say "verify", not "block".
+  arms race structurally favors attackers over time. Stowaway raises the cost of
+  the common shapes; it cannot see through everything.
+- **Heuristics produce false positives.** Every finding carries a confidence
+  mark and every rule documents its false-positive modes. Low-confidence
+  findings say "verify", not "block".
 - **A clean scan is evidence, not proof.**
-- **Partial parsers.** `pnpm-lock.yaml` support is limited (stdlib-only
-  policy: no YAML parser); `.gitignore` handling is a conservative subset
-  (no negation patterns). Both are surfaced as scan warnings where relevant.
+- **Partial parsers.** `pnpm-lock.yaml` support is limited (stdlib-only policy:
+  no YAML parser) and `.gitignore` handling is a conservative subset (no
+  negation patterns). Both are surfaced as scan warnings where relevant.
 - **Not an SCA/CVE matcher, not a sandbox, not a license scanner.** Stowaway
-  complements those tools.
+  complements those tools — see [docs/COMPARISON.md](docs/COMPARISON.md).
+
+## Documentation
+
+- [docs/COMPARISON.md](docs/COMPARISON.md) — how Stowaway relates to GuardDog,
+  OSSGadget, Packj, SCA scanners, and the research literature.
+- [docs/CALIBRATION.md](docs/CALIBRATION.md) — real-world false-positive results
+  on public projects.
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) — Stowaway's own security stance
+  (it parses untrusted input).
+- [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — adding ecosystems/rules; the
+  inert-fixture law.
+- [docs/VISION.md](docs/VISION.md) — what it is, who it's for, non-goals.
+- [docs/blog/](docs/blog/) and [docs/social/](docs/social/) — launch write-ups
+  and the social-media campaign.
 
 ## License
 
-Apache-2.0 — see `LICENSE`.
+Apache-2.0 — see [LICENSE](LICENSE).

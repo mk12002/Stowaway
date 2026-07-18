@@ -121,6 +121,50 @@ def test_scan_nonexistent_path_is_usage_error(tmp_path):
     assert rc == 2
 
 
+def test_write_and_apply_baseline(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "package.json").write_text(
+        '{"name":"a","dependencies":{"expresz":"1.0.0"}}', encoding="utf-8"
+    )
+    baseline = tmp_path / "baseline.json"
+    # Write a baseline suppressing current findings.
+    rc = main(["scan", str(proj), "--write-baseline", str(baseline), "--quiet"])
+    assert rc == 0
+    assert baseline.is_file()
+
+    # A gate that would trip now passes because the finding is baselined.
+    out = tmp_path / "r"
+    rc = main(
+        [
+            "scan",
+            str(proj),
+            "--baseline",
+            str(baseline),
+            "--format",
+            "json",
+            "--out",
+            str(out),
+            "--fail-on",
+            "P1",
+            "--quiet",
+        ]
+    )
+    assert rc == 0
+    data = json.loads((out / "stowaway-report.json").read_text(encoding="utf-8"))
+    assert not any(f["rule_id"] == "R1" for f in data["findings"])
+
+
+def test_json_findings_have_fingerprints(tmp_path):
+    out = tmp_path / "r"
+    main(
+        ["scan", str(FIXTURES / "npm-project"), "--internal-prefix", "mycorp-",
+         "--format", "json", "--out", str(out), "--quiet"]
+    )
+    data = json.loads((out / "stowaway-report.json").read_text(encoding="utf-8"))
+    assert all(len(f["fingerprint"]) == 16 for f in data["findings"])
+
+
 def test_malformed_manifest_does_not_crash_cli(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()

@@ -26,6 +26,10 @@ runs, or otherwise executes any scanned file.
 - `setup.py` is analyzed with Python's `ast` module (parse to a syntax tree),
   **never** imported or run.
 - npm hooks, `build.rs`, and shell commands are matched as text with regexes.
+- The decoded-payload check **base64/hex-decodes** long string literals to
+  inspect their leading magic bytes. Decoding is a pure byte transformation —
+  the decoded content is compared against a table of known headers and then
+  discarded. It is **never written to disk, deserialized, or executed.**
 - There is no sandbox because there is nothing to sandbox: nothing is run.
 
 This is the single most important property. Parsing untrusted code that you

@@ -35,6 +35,18 @@ def test_npm_b1_b2_escalates_to_critical():
     assert "R3-B2" in rules_for(r, "example-fixture-app")
 
 
+def test_npm_decoded_payload_magic_byte_fires():
+    r = run_scan("npm-project", internal_prefix=("mycorp-",))
+    b5 = [
+        f
+        for f in r.findings
+        if f.rule_id == "R3-B5" and "example-fixture-app" in f.package.name
+    ]
+    assert b5, "decoded ELF-magic payload (B5) not detected"
+    assert b5[0].confidence.name == "HIGH"
+    assert "ELF" in b5[0].message
+
+
 def test_npm_typosquat_expresz_is_high():
     r = run_scan("npm-project", internal_prefix=("mycorp-",))
     hits = [f for f in r.findings if f.rule_id == "R1" and f.package.name == "expresz"]

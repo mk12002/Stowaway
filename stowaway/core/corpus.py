@@ -160,6 +160,108 @@ def substitution_kind(candidate: str, known: str) -> str:
     return ""
 
 
+# Common affixes attackers bolt onto a real name to mint a squat. Grounded in
+# the SpellBound / TypoSmart transformation taxonomy ("prefix/suffix
+# augmentation": e.g. dateutil -> python3-dateutil, colors -> colors-js).
+COMMON_AFFIXES: tuple[str, ...] = (
+    "js",
+    "ts",
+    "node",
+    "nodejs",
+    "npm",
+    "py",
+    "py3",
+    "python",
+    "python3",
+    "lib",
+    "core",
+    "cli",
+    "api",
+    "sdk",
+    "official",
+    "real",
+    "new",
+    "app",
+    "go",
+    "rs",
+    "rust",
+)
+
+_DELIMS = "-_./"
+
+
+def _tokens(name: str) -> list[str]:
+    out: list[str] = []
+    cur = ""
+    for ch in name:
+        if ch in _DELIMS:
+            if cur:
+                out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _strip_all_delims(name: str) -> str:
+    return "".join(c for c in name if c not in _DELIMS)
+
+
+def structural_kind(candidate: str, known: str) -> str:
+    """Classify a *structural* (multi-character, offline-derivable) squat
+    relationship that edit distance alone misses.
+
+    Returns one of:
+      'affix'        prefix/suffix augmentation (known + a common affix)
+      'reorder'      the same delimiter-separated tokens in a different order
+      'pluralize'    a trailing-'s' (grammatical) variant
+      'delimiter'    identical once all delimiters are removed
+      ''             no structural relationship
+
+    Both inputs are expected already normalized. The caller must ensure the
+    candidate is NOT itself corpus-known before trusting the result.
+    """
+    if candidate == known or not candidate or not known:
+        return ""
+
+    cand_tokens = _tokens(candidate)
+    known_tokens = _tokens(known)
+
+    # Prefix/suffix augmentation: candidate == known plus one bolt-on affix
+    # token (python3-dateutil vs dateutil), OR a glued affix (colorsjs vs
+    # colors) — but only when the base is long enough that the affix is the
+    # whole difference, not an incidental short-name collision.
+    if len(known) >= 3:
+        for affix in COMMON_AFFIXES:
+            for joiner in ("-", "_", ".", ""):
+                if candidate in (f"{affix}{joiner}{known}", f"{known}{joiner}{affix}"):
+                    return "affix"
+
+    # Sequence reordering / swapped words: same token multiset, different
+    # order (python-nmap vs nmap-python). Requires >= 2 tokens on both sides.
+    if (
+        len(cand_tokens) >= 2
+        and cand_tokens != known_tokens
+        and sorted(cand_tokens) == sorted(known_tokens)
+    ):
+        return "reorder"
+
+    # Pluralization / grammatical: a trailing 's' added or removed
+    # (serialize vs serializes, color vs colors).
+    if candidate == f"{known}s" or known == f"{candidate}s":
+        return "pluralize"
+
+    # Delimiter-only difference where the ecosystem treats delimiters as
+    # significant (npm/go/cargo): active-support vs activesupport. (In PyPI
+    # this is folded away by normalize_name and is not a squat.)
+    if candidate != known and _strip_all_delims(candidate) == _strip_all_delims(known):
+        return "delimiter"
+
+    return ""
+
+
 class Corpus:
     """Bundled (or user-supplied) popularity corpus + internal-namespace config."""
 
@@ -218,6 +320,30 @@ class Corpus:
             if d <= max_distance:
                 out.append((raw, d))
         out.sort(key=lambda t: (t[1], t[0]))
+        return out
+
+    def structural_nearest(
+        self, name: str, ecosystem: str
+    ) -> list[tuple[str, str]]:
+        """Corpus names in a *structural* squat relationship with `name`
+        (affix augmentation, token reordering, pluralization, delimiter-only),
+        as (corpus original, kind). Complements `nearest` (edit distance).
+        """
+        query = normalize_name(name, ecosystem)
+        out: list[tuple[str, str]] = []
+        for raw in self._ordered.get(ecosystem, []):
+            known = normalize_name(raw, ecosystem)
+            if known == query:
+                continue
+            # Cheap length gate: structural relations keep names comparably
+            # sized (an affix adds at most ~len(longest affix)+1 chars).
+            if abs(len(known) - len(query)) > 12:
+                continue
+            kind = structural_kind(query, known)
+            if kind:
+                out.append((raw, kind))
+        # Prefer the most famous target, then name, for determinism.
+        out.sort(key=lambda t: (self.rank(t[0], ecosystem) or 10_000, t[0]))
         return out
 
 

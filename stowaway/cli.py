@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import stowaway
+from stowaway.core.baseline import apply_baseline, load_baseline, serialize_baseline
 from stowaway.core.corpus import load_corpus
 from stowaway.core.engine import scan
 from stowaway.core.models import Priority
@@ -59,6 +60,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="internal package-name prefix (repeatable); enables high-confidence dependency-confusion checks",
     )
     p_scan.add_argument("--corpus", default=None, help="directory of <ecosystem>.txt corpus overrides")
+    p_scan.add_argument(
+        "--baseline",
+        default=None,
+        metavar="PATH",
+        help="suppress findings whose fingerprint is listed in this baseline file",
+    )
+    p_scan.add_argument(
+        "--write-baseline",
+        default=None,
+        metavar="PATH",
+        help="write a baseline suppressing all current findings, then exit 0",
+    )
     p_scan.add_argument("--quiet", action="store_true")
 
     p_rules = sub.add_parser("rules", help="rule catalog commands")
@@ -90,6 +103,22 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
     report = scan(root, corpus, ecosystems)
 
+    # --write-baseline: emit a suppression file for the current findings, exit 0.
+    if args.write_baseline:
+        Path(args.write_baseline).write_text(
+            serialize_baseline(report), encoding="utf-8", newline="\n"
+        )
+        if not args.quiet:
+            print(
+                f"wrote baseline suppressing {len(report.findings)} finding(s) "
+                f"to {args.write_baseline}"
+            )
+        return 0
+
+    suppressed = 0
+    if args.baseline:
+        suppressed = apply_baseline(report, load_baseline(args.baseline))
+
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     formats = ["json", "html", "sarif"] if args.format == "all" else [args.format]
@@ -110,6 +139,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             f"  score {report.project_score}/100 | "
             f"P0:{counts['P0']} P1:{counts['P1']} P2:{counts['P2']} P3:{counts['P3']} "
             f"| {len(report.findings)} finding(s)"
+            + (f" ({suppressed} suppressed by baseline)" if suppressed else "")
         )
         for w in report.warnings:
             print(f"  warning: {w}")

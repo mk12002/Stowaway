@@ -40,6 +40,8 @@ def test_sarif_is_valid_211():
         if "ruleIndex" in res:
             assert 0 <= res["ruleIndex"] < n_rules
         assert res["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        # partialFingerprints enable GitHub code-scanning dedup across runs.
+        assert res["partialFingerprints"]["stowawayFingerprint/v1"]
 
 
 def test_sarif_deterministic_across_runs():

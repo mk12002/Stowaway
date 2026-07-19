@@ -63,7 +63,17 @@ Implement the `Ecosystem` ABC in `stowaway/ecosystems/base.py`:
    `iter_install_scripts`, and (if it has lockfiles) `discover_lockfiles`.
    Emit `PackageRef`, `LockedPackage`, and `InstallScript` objects onto the
    `ScanContext`. Parse defensively — use `read_text_capped`, catch parse
-   errors and append a `malformed_finding` (LOW) rather than raising.
+   errors **including `RecursionError`** and append a `malformed_finding` (LOW)
+   rather than raising.
+
+   > **Security rule (non-negotiable):** the input is untrusted. **Always read
+   > files through `read_text_capped`** — it confines every read to the scan
+   > root, so a manifest can never make Stowaway read a file outside the
+   > scanned tree. If your parser follows a path *named inside* a manifest
+   > (like npm's `node <file>` indirection), resolve it with
+   > `resolve_within_root(candidate, ctx)` and skip it when that returns
+   > `None`. Never call `open()` / `read_bytes()` / `.resolve().is_file()`
+   > directly on an attacker-influenced path. See `tests/test_security.py`.
 2. Register it in `stowaway/ecosystems/__init__.py` `ALL_ECOSYSTEMS`.
 3. Add a popularity corpus file at `stowaway/data/popularity/<name>.txt`
    (names only, a version header, no fabricated rankings).

@@ -16,6 +16,7 @@ from stowaway.ecosystems.base import (
     malformed_finding,
     read_text_capped,
     rel,
+    resolve_within_root,
 )
 
 _HOOKS = ("preinstall", "install", "postinstall", "prepare")
@@ -56,7 +57,7 @@ class NpmEcosystem(Ecosystem):
             data = json.loads(text)
             if not isinstance(data, dict):
                 raise ValueError("top level is not an object")
-        except (json.JSONDecodeError, ValueError) as exc:
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             ctx.findings.append(malformed_finding(ctx, path, str(exc)))
             return
 
@@ -117,7 +118,7 @@ class NpmEcosystem(Ecosystem):
             data = json.loads(text)
             if not isinstance(data, dict):
                 raise ValueError("top level is not an object")
-        except (json.JSONDecodeError, ValueError) as exc:
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             ctx.findings.append(malformed_finding(ctx, path, str(exc)))
             return
         lock_rel = rel(path, ctx)
@@ -273,9 +274,20 @@ class NpmEcosystem(Ecosystem):
             )
             # Follow `node <file>.js` one level: indirection is the common
             # way real install-time payloads hide from grep-the-manifest.
+            # SECURITY: the invoked path is attacker-controlled (it comes from
+            # an untrusted package.json), so confine it to the scan root before
+            # touching the filesystem — otherwise `node ../../etc/secret`
+            # would read a file outside the scanned tree into the report.
             for m in _NODE_INVOKE_RE.finditer(cmd):
                 js_rel_path = m.group(1).replace("\\", "/")
-                js_path = (manifest_path.parent / js_rel_path).resolve()
+                candidate = manifest_path.parent / js_rel_path
+                js_path = resolve_within_root(candidate, ctx)
+                if js_path is None:
+                    ctx.warnings.append(
+                        f"{manifest_rel}: install hook references "
+                        f"'{js_rel_path}' outside the project — not followed"
+                    )
+                    continue
                 try:
                     inside = js_path.is_file()
                 except OSError:

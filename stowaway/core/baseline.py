@@ -45,8 +45,8 @@ def load_baseline(path: str | Path) -> Baseline:
         return Baseline()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return Baseline()
+    except (json.JSONDecodeError, OSError, RecursionError, ValueError):
+        return Baseline()  # fail open: a broken baseline must never hide findings
     b = Baseline()
     for entry in data.get("suppressions", []):
         if not isinstance(entry, dict):

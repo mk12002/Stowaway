@@ -61,11 +61,52 @@ file can be silenced by feeding it one. Stowaway:
   non-UTF-8 bytes never crash the scan;
 - turns a manifest/lockfile that fails to parse into a **LOW finding (R0)**,
   not an exception — the malformed file is surfaced, not silently skipped;
+- catches **`RecursionError`** at every parse site, so a deeply-nested JSON or
+  TOML lockfile becomes a graceful LOW finding instead of crashing the scan
+  (a denial-of-service vector);
 - never follows symlinks while walking the tree.
+
+### Confinement to the scan root (no arbitrary file reads)
+
+Every file read goes through `read_text_capped`, which first calls
+`resolve_within_root`: it fully resolves the candidate path *and* the scan root
+and reads the file **only if the resolved path stays inside the resolved root.**
+This defeats two arbitrary-file-read vectors on untrusted input:
+
+- **Path traversal via install hooks.** An npm hook like
+  `postinstall: "node ../../etc/secret.js"` names an attacker-controlled path.
+  Without confinement, Stowaway would read that out-of-tree file and copy its
+  contents into the report. The invoked path is confined to the scan root
+  before the filesystem is touched; an escaping path is refused with a warning,
+  never read.
+- **Symlink escape.** A manifest that is a symlink to a file outside the tree
+  (e.g. `package.json → /etc/passwd`) resolves outside the root and is refused.
+
+Because both the candidate and the root are fully resolved, a scan root that is
+*itself* a symlink (e.g. macOS `/tmp`) still matches correctly.
+
+### Bounded decoding
+
+The decoded-payload check (R3-B5) base64/hex-decodes only the **leading
+`_MAGIC_PREFIX_CHARS` (24) characters** of a literal — enough to read any magic
+number, never the whole (up to ~1 MB) blob. This bounds CPU and memory
+regardless of blob size, closing a decode-amplification vector. Decoding remains
+a pure byte transformation: the prefix is compared to a table of known headers
+and discarded — never written, deserialized, or executed.
+
+### Regex safety
+
+All detection regexes run over untrusted, size-capped input. They avoid nested
+quantifiers that cause catastrophic (exponential) backtracking; the worst case
+is linear backtracking bounded by the 1 MiB script cap. A regression test
+(`test_behavior_scan_bounded_on_pathological_input`) feeds a ~700 KB adversarial
+script and asserts the scan completes in well under the timeout.
 
 Parser fuzzing / malformed-input handling is covered in
 `tests/test_edge_cases.py` (empty, huge, malformed JSON/TOML, non-UTF-8,
-zero-dependency, lockfile-without-manifest, BOM).
+zero-dependency, lockfile-without-manifest, BOM). The hardening guarantees above
+have dedicated regression tests in `tests/test_security.py` (path traversal,
+symlink escape, deep-nesting DoS, ReDoS, and decode bounding).
 
 ## What Stowaway does with the data it reads
 

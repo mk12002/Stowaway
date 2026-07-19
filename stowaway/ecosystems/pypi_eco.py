@@ -100,7 +100,7 @@ class PypiEcosystem(Ecosystem):
         manifest_rel = rel(path, ctx)
         try:
             data = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as exc:
+        except (tomllib.TOMLDecodeError, RecursionError) as exc:
             ctx.findings.append(malformed_finding(ctx, path, str(exc)))
             return
 
@@ -153,7 +153,7 @@ class PypiEcosystem(Ecosystem):
             return
         try:
             data = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as exc:
+        except (tomllib.TOMLDecodeError, RecursionError) as exc:
             ctx.findings.append(malformed_finding(ctx, path, str(exc)))
             return
         lock_rel = rel(path, ctx)

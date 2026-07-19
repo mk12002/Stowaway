@@ -26,17 +26,45 @@ MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MiB
 MAX_SCRIPT_BYTES = 1 * 1024 * 1024  # 1 MiB
 
 
-def read_text_capped(path: Path, ctx: ScanContext) -> str | None:
-    """Read a file defensively: size cap, tolerant decoding, warn-and-continue."""
+def resolve_within_root(candidate: Path, ctx: ScanContext) -> Path | None:
+    """Resolve `candidate` and return it only if it stays inside the scan root.
+
+    This is the core parser-hardening primitive: it defeats path traversal
+    (`../../etc/passwd`) and symlink escape (a manifest that is a symlink to a
+    file outside the tree). Returns None when the path escapes — the caller
+    must then skip the file. Both `candidate` and the root are fully resolved,
+    so a scan root that is itself a symlink (e.g. macOS /tmp) still matches.
+    """
     try:
-        size = path.stat().st_size
+        resolved = candidate.resolve()
+        root = Path(ctx.root).resolve()
+    except OSError:
+        return None
+    if resolved == root or root in resolved.parents:
+        return resolved
+    return None
+
+
+def read_text_capped(path: Path, ctx: ScanContext) -> str | None:
+    """Read a file defensively: confine to the scan root, cap size, decode
+    tolerantly, warn-and-continue. Never reads a path that resolves outside
+    the scanned tree — that is the arbitrary-file-read guard."""
+    safe = resolve_within_root(path, ctx)
+    if safe is None:
+        ctx.warnings.append(
+            f"skipped {rel(path, ctx)}: path resolves outside the scan root "
+            "(symlink or traversal) — refusing to read"
+        )
+        return None
+    try:
+        size = safe.stat().st_size
         if size > MAX_FILE_BYTES:
             ctx.warnings.append(
                 f"skipped {rel(path, ctx)}: {size} bytes exceeds the "
                 f"{MAX_FILE_BYTES}-byte cap"
             )
             return None
-        data = path.read_bytes()
+        data = safe.read_bytes()
     except OSError as exc:
         ctx.warnings.append(f"skipped {rel(path, ctx)}: unreadable ({exc.__class__.__name__})")
         return None

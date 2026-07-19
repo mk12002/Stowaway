@@ -222,8 +222,6 @@ to anything but the harmless marker. See [docs/THREAT_MODEL.md](docs/THREAT_MODE
 - [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — adding ecosystems/rules; the
   inert-fixture law.
 - [docs/VISION.md](docs/VISION.md) — what it is, who it's for, non-goals.
-- [docs/blog/](docs/blog/) and [docs/social/](docs/social/) — launch write-ups
-  and the social-media campaign.
 
 ## License
 

@@ -57,6 +57,12 @@ _INTERESTING_NAMES = {
 
 MAX_FILES_WALKED = 200_000  # hard stop against pathological trees
 
+# The scanned repo's .gitignore is untrusted. Bound how much of it we consume so
+# a pathological file can't blow up matching cost. (Filenames are short, so even
+# an adversarial glob matches in linear time; these caps are defense in depth.)
+_MAX_GITIGNORE_PATTERNS = 5_000
+_MAX_GITIGNORE_PATTERN_LEN = 256
+
 
 def _load_gitignore_patterns(root: Path) -> list[str]:
     """Conservative .gitignore subset: one pattern per line; supports plain
@@ -70,7 +76,11 @@ def _load_gitignore_patterns(root: Path) -> list[str]:
                 line = raw.strip()
                 if not line or line.startswith("#") or line.startswith("!"):
                     continue
+                if len(line) > _MAX_GITIGNORE_PATTERN_LEN:
+                    continue  # skip absurdly long patterns
                 patterns.append(line.rstrip("/"))
+                if len(patterns) >= _MAX_GITIGNORE_PATTERNS:
+                    break
     except OSError:
         pass
     return patterns

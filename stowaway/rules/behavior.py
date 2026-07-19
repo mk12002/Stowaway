@@ -316,19 +316,28 @@ _MAGIC_SIGNATURES: tuple[tuple[bytes, str], ...] = (
 )
 
 
+# We only need the leading bytes to match a magic number, so decode a small
+# prefix rather than the whole (potentially ~1 MB) literal. This bounds CPU and
+# memory regardless of blob size — a defense against decode-amplification.
+_MAGIC_PREFIX_CHARS = 24  # b64: 24 chars -> 18 bytes; hex: 24 chars -> 12 bytes
+
+
 def _decode_b64(blob: str) -> bytes | None:
     import base64
     import binascii
 
+    # 24 chars is a multiple of 4, so the prefix decodes cleanly with no padding.
+    prefix = blob[:_MAGIC_PREFIX_CHARS]
     try:
-        return base64.b64decode(blob, validate=True)
+        return base64.b64decode(prefix, validate=True)
     except (binascii.Error, ValueError):
         return None
 
 
 def _decode_hex(blob: str) -> bytes | None:
+    prefix = blob[:_MAGIC_PREFIX_CHARS]  # even length -> clean hex decode
     try:
-        return bytes.fromhex(blob)
+        return bytes.fromhex(prefix)
     except ValueError:
         return None
 

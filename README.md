@@ -8,7 +8,7 @@ behavior, and lockfile tampering, across **npm, PyPI, Go, and Cargo**.
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
   <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green">
   <img alt="Runtime deps: 0" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen">
-  <img alt="Tests: 118" src="https://img.shields.io/badge/tests-118%20passing-brightgreen">
+  <img alt="Tests: 133" src="https://img.shields.io/badge/tests-133%20passing-brightgreen">
   <img alt="Offline" src="https://img.shields.io/badge/network%20at%20scan-none-brightgreen">
 </p>
 
@@ -56,8 +56,8 @@ is offline and deterministic; nothing scanned is ever executed.
 ## Install
 
 ```sh
-git clone <this-repository>
-cd stowaway
+git clone https://github.com/mk12002/Stowaway
+cd Stowaway
 pip install -e .
 ```
 

@@ -97,7 +97,7 @@ def to_dict(report: Report) -> dict:
                     "driver": {
                         "name": "stowaway",
                         "version": report.tool_version,
-                        "informationUri": "https://github.com/example/stowaway",
+                        "informationUri": "https://github.com/mk12002/Stowaway",
                         "rules": rules,
                     }
                 },

@@ -51,3 +51,6 @@ Thumbs.db
 docs/social/
 docs/blog/
 docs/images/blog
+
+# Local engineering handbook (learning material, not shipped)
+stowaway_breakdown/

@@ -36,7 +36,7 @@ legitimate; invented specifics are not.
 
 ```sh
 pip install -e ".[dev]"
-pytest            # 118 tests, all fixtures inert
+pytest            # 133 tests, all fixtures inert
 ruff check .      # lint
 mypy stowaway     # type-check
 ```

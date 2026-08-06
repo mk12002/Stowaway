@@ -37,7 +37,9 @@ dev = [
 stowaway = "stowaway.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/example/stowaway"
+Homepage = "https://github.com/mk12002/Stowaway"
+Repository = "https://github.com/mk12002/Stowaway"
+Issues = "https://github.com/mk12002/Stowaway/issues"
 
 [tool.setuptools.packages.find]
 include = ["stowaway*"]

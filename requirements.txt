@@ -1,0 +1,11 @@
+# Stowaway runtime dependencies: NONE.
+#
+# A security tool's own dependency tree is an attack surface, so Stowaway is
+# standard-library only. This is enforced by `dependencies = []` in
+# pyproject.toml, which is the single source of truth.
+#
+# To install Stowaway itself:      pip install -e .
+# For a development environment:   pip install -r requirements-dev.txt
+#
+# This file is intentionally empty of packages. Do not add a runtime dependency
+# without a stated justification (see SECURITY.md and docs/CONTRIBUTING.md).

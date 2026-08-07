@@ -36,29 +36,29 @@ legitimate; invented specifics are not.
 
 ```sh
 pip install -e ".[dev]"
-pytest            # 133 tests, all fixtures inert
+pytest            # 136 tests, all fixtures inert
 ruff check .      # lint
-mypy stowaway     # type-check
+mypy              # type-check (targets src/stowaway via pyproject)
 ```
 
 Where the moving parts live:
 
 - **Name-matching machinery** (edit distance, keyboard/homoglyph tables, and
   the structural transformations — affix augmentation, token reordering,
-  pluralization, delimiter folding) is in `stowaway/core/corpus.py`; R1 in
-  `stowaway/rules/typosquat.py` consumes it.
+  pluralization, delimiter folding) is in `src/stowaway/core/corpus.py`; R1 in
+  `src/stowaway/rules/typosquat.py` consumes it.
 - **Behavioral patterns** (B1–B6) and the decoded-payload magic-byte inspector
-  are in `stowaway/rules/behavior.py`; the B7 combination escalation lives in
-  `stowaway/core/risk.py`.
-- **Baseline suppression** (VEX-lite) is `stowaway/core/baseline.py`; findings
-  carry a stable `fingerprint()` (in `stowaway/core/models.py`) used for both
+  are in `src/stowaway/rules/behavior.py`; the B7 combination escalation lives in
+  `src/stowaway/core/risk.py`.
+- **Baseline suppression** (VEX-lite) is `src/stowaway/core/baseline.py`; findings
+  carry a stable `fingerprint()` (in `src/stowaway/core/models.py`) used for both
   suppression and SARIF `partialFingerprints`.
 
 ## Adding an ecosystem
 
-Implement the `Ecosystem` ABC in `stowaway/ecosystems/base.py`:
+Implement the `Ecosystem` ABC in `src/stowaway/ecosystems/base.py`:
 
-1. Create `stowaway/ecosystems/<name>_eco.py` with a class subclassing
+1. Create `src/stowaway/ecosystems/<name>_eco.py` with a class subclassing
    `Ecosystem`. Implement `discover`, `parse_manifest`, `parse_lockfile`,
    `iter_install_scripts`, and (if it has lockfiles) `discover_lockfiles`.
    Emit `PackageRef`, `LockedPackage`, and `InstallScript` objects onto the
@@ -74,8 +74,8 @@ Implement the `Ecosystem` ABC in `stowaway/ecosystems/base.py`:
    > `resolve_within_root(candidate, ctx)` and skip it when that returns
    > `None`. Never call `open()` / `read_bytes()` / `.resolve().is_file()`
    > directly on an attacker-influenced path. See `tests/test_security.py`.
-2. Register it in `stowaway/ecosystems/__init__.py` `ALL_ECOSYSTEMS`.
-3. Add a popularity corpus file at `stowaway/data/popularity/<name>.txt`
+2. Register it in `src/stowaway/ecosystems/__init__.py` `ALL_ECOSYSTEMS`.
+3. Add a popularity corpus file at `src/stowaway/data/popularity/<name>.txt`
    (names only, a version header, no fabricated rankings).
 4. Add an **inert** fixture under `tests/fixtures/<name>-project/` covering a
    typosquat, a confusion candidate, ecosystem-appropriate install behavior
@@ -89,7 +89,7 @@ statement is better than an over-applied rule.
 
 ## Adding a behavioral rule
 
-Behavioral patterns live in `stowaway/rules/behavior.py` as `_Pattern`
+Behavioral patterns live in `src/stowaway/rules/behavior.py` as `_Pattern`
 entries built with `_p(...)`. Each needs:
 
 - a rule id (`R3-Bn` for a new behavior class),
@@ -114,7 +114,7 @@ package) over turning up the volume on any single heuristic.
 
 ## Pull requests
 
-- `ruff check .`, `mypy stowaway`, and `pytest` must all pass.
+- `ruff check .`, `mypy`, and `pytest` must all pass.
 - New detection behavior needs a fixture and a test.
 - Keep the runtime dependency list empty unless there is a strong, stated
   justification — Stowaway's own dependency tree is an attack surface.

@@ -8,6 +8,7 @@ and simple globs — documented in README). No network access, ever.
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +17,13 @@ import stowaway
 from stowaway.core.corpus import Corpus
 from stowaway.core.models import Report, ScanContext
 from stowaway.core.risk import apply_risk_model
+
+# Library logger. Progress is logged here at INFO/DEBUG; the warn-and-continue
+# cases also land on Report.warnings (the durable channel that reaches every
+# emitter). The library never configures handlers — that is the application's
+# job — so importing stowaway as a library stays silent unless the caller adds
+# one. See CLI._configure_logging for the console setup.
+logger = logging.getLogger(__name__)
 
 # Vendored/build trees that would drown the scan in third-party noise.
 DEFAULT_EXCLUDED_DIRS = {
@@ -136,27 +144,46 @@ def scan(
     )
     if not root_path.is_dir():
         report.warnings.append(f"scan target {root_path} is not a directory")
+        logger.warning("scan target %s is not a directory", root_path)
         report.finalize()
         return report
 
+    logger.info("scanning %s", root_path)
     files = walk_project(root_path, report.warnings)
+    logger.debug("discovered %d interesting manifest/lockfile(s)", len(files))
 
     selected = ecosystems or sorted(ALL_ECOSYSTEMS)
     for eco_name in sorted(selected):
         eco_cls = ALL_ECOSYSTEMS.get(eco_name)
         if eco_cls is None:
             report.warnings.append(f"unknown ecosystem requested: {eco_name}")
+            logger.warning("unknown ecosystem requested: %s", eco_name)
             continue
         eco = eco_cls()
         ctx: ScanContext = eco.scan(root_path, files)
         if not (ctx.manifest_paths or ctx.lockfile_paths):
+            logger.debug("%s: no manifests or lockfiles found", eco_name)
             continue
         report.ecosystems_scanned.append(eco_name)
         report.warnings.extend(ctx.warnings)
         report.findings.extend(ctx.findings)  # parser-level findings (R0)
+        before = len(report.findings)
         for rule in ALL_RULES:
             report.findings.extend(rule(ctx, corpus))
+        logger.info(
+            "%s: %d manifest(s), %d lockfile(s), %d finding(s)",
+            eco_name,
+            len(ctx.manifest_paths),
+            len(ctx.lockfile_paths),
+            len(report.findings) - before + len(ctx.findings),
+        )
 
     apply_risk_model(report)
     report.finalize()
+    logger.info(
+        "scan complete: score %d/100, %d finding(s) across %s",
+        report.project_score,
+        len(report.findings),
+        ", ".join(report.ecosystems_scanned) or "no ecosystems",
+    )
     return report

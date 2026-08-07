@@ -7,6 +7,7 @@ Exit codes: 0 = success (no gated findings), 1 = --fail-on threshold tripped,
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
@@ -23,6 +24,32 @@ _EMITTERS = {
     "html": (html_emitter.emit, "stowaway-report.html"),
     "sarif": (sarif_emitter.emit, "stowaway-report.sarif"),
 }
+
+
+def _configure_logging(verbose: int, quiet: bool) -> None:
+    """Attach a stderr handler to the library's `stowaway` logger.
+
+    The library modules only call `logging.getLogger(__name__)` and log; the
+    application decides where those records go. Diagnostics go to **stderr** so
+    they never contaminate machine-readable output on stdout. Verbosity:
+    default WARNING, `-v` INFO, `-vv` DEBUG; `--quiet` silences all but errors.
+    """
+    if quiet:
+        level = logging.ERROR
+    elif verbose >= 2:
+        level = logging.DEBUG
+    elif verbose == 1:
+        level = logging.INFO
+    else:
+        level = logging.WARNING
+    root = logging.getLogger("stowaway")
+    root.setLevel(level)
+    # Idempotent: don't stack handlers if main() is called more than once.
+    if not any(getattr(h, "_stowaway_console", False) for h in root.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("stowaway: %(levelname)s: %(message)s"))
+        handler._stowaway_console = True  # type: ignore[attr-defined]
+        root.addHandler(handler)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -73,6 +100,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="write a baseline suppressing all current findings, then exit 0",
     )
     p_scan.add_argument("--quiet", action="store_true")
+    p_scan.add_argument(
+        "-v",
+        "--verbose",
+        action="count",
+        default=0,
+        help="log scan progress to stderr (-v info, -vv debug)",
+    )
 
     p_rules = sub.add_parser("rules", help="rule catalog commands")
     p_rules.add_argument("action", choices=("list",))
@@ -82,6 +116,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
+    _configure_logging(args.verbose, args.quiet)
     root = Path(args.path)
     if not root.is_dir():
         print(f"error: {root} is not a directory", file=sys.stderr)

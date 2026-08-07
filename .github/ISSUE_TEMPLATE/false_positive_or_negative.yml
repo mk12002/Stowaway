@@ -1,0 +1,56 @@
+name: False positive / false negative
+description: A rule fired on something benign, or missed something malicious.
+labels: ["calibration"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Calibration is the product. A scanner that cries wolf gets uninstalled;
+        one that stays silent on real threats is worse. These reports directly
+        improve the tool — thank you.
+
+        **Do not paste functional malware or name a real package as malicious.**
+        Provide an *inert* mimic that reproduces the behavior structurally.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which is it?
+      options:
+        - False positive (fired on something benign)
+        - False negative (missed something it should have caught)
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id
+      description: "e.g. R1, R3-B2, R4 — see `stowaway rules list`. (Leave blank for a false negative if unsure which rule should have fired.)"
+  - type: input
+    id: ecosystem
+    attributes:
+      label: Ecosystem
+      description: "npm / pypi / go / cargo"
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Inert reproduction
+      description: >
+        The minimal manifest/lockfile/install-hook snippet involved, made inert.
+        For a false positive, this is the *benign* thing that got flagged. For a
+        false negative, this is the *pattern* that should have been caught,
+        rendered harmless (e.g. a "network call" that only prints a marker).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expectation
+    attributes:
+      label: What should happen, and why?
+      description: >
+        For a false positive: why is this benign, and what legitimate packages
+        do the same thing (this informs the rule's false-positive note). For a
+        false negative: why is this a genuine threat shape?
+    validations:
+      required: true

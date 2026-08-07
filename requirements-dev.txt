@@ -1,0 +1,9 @@
+# Development environment for Stowaway.
+#
+#     pip install -r requirements-dev.txt
+#
+# Dev/test/lint dependencies are defined once, in pyproject.toml's
+# [project.optional-dependencies] "dev" extra; this file installs the package
+# in editable mode with that extra so there is no version list to keep in sync.
+# The docs site (MkDocs) is a separate "docs" extra — see mkdocs.yml.
+-e .[dev]

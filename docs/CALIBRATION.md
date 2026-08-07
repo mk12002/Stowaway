@@ -37,7 +37,7 @@ It does **not** prove Stowaway catches every attack. These projects are clean, s
 this run measures the false-positive axis only. Detection (true positives) is
 measured separately by the fixture suite, which asserts exact rule firings on
 inert benign mimics of each attack class — see
-[`tests/test_ecosystems.py`](../tests/test_ecosystems.py).
+[`tests/test_ecosystems.py`](https://github.com/mk12002/Stowaway/blob/main/tests/test_ecosystems.py).
 
 ## Reproduce
 

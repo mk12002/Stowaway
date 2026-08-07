@@ -1,0 +1,85 @@
+site_name: Stowaway
+site_description: >-
+  Offline software supply-chain integrity scanner — typosquats, dependency
+  confusion, malicious install-time behavior, and lockfile tampering across
+  npm, PyPI, Go, and Cargo.
+site_author: Stowaway contributors
+repo_url: https://github.com/mk12002/Stowaway
+repo_name: mk12002/Stowaway
+edit_uri: edit/main/docs/
+copyright: Apache-2.0
+
+docs_dir: docs
+
+# Working drafts and README (which the root of the repo already renders) are not
+# part of the published site.
+exclude_docs: |
+  README.md
+  blog/
+  social/
+  planning/
+  images/blog/
+
+theme:
+  name: material
+  icon:
+    logo: material/package-variant-closed
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - Vision & scope: VISION.md
+  - How it compares: COMPARISON.md
+  - Calibration (real-world FPs): CALIBRATION.md
+  - Threat model: THREAT_MODEL.md
+  - Contributing: CONTRIBUTING.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/mk12002/Stowaway

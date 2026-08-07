@@ -9,6 +9,10 @@ __pycache__/
 *.egg
 build/
 dist/
+
+# MkDocs built site
+site/
+_site/
 .eggs/
 wheels/
 *.whl
@@ -35,8 +39,11 @@ ENV/
 
 # Stowaway scan output (never commit generated reports)
 stowaway-report/
+stowaway-report.*
+.stowaway-baseline.json
 ci-report/
 ci-clean/
+/out/
 *.sarif
 !docs/**/*.sarif
 

@@ -1,0 +1,51 @@
+name: Bug report
+description: Something crashed, produced wrong output, or behaved incorrectly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. If this is a **security vulnerability** (path
+        escape, code execution, DoS), do **not** file it here — see
+        [SECURITY.md](../blob/main/SECURITY.md) for private reporting.
+
+        If this is about a rule firing wrongly or missing a real threat, please
+        use the **False positive / false negative** template instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did Stowaway do, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: >
+        The exact command and a minimal input. **Attach an INERT reproduction
+        only** — a manifest/lockfile that triggers the bug without any
+        functional malware (see the inert-fixture law in CONTRIBUTING.md). Never
+        paste real malicious code or name a real package as malicious.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Actual output / traceback
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Stowaway version
+      description: "`stowaway version`"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version & OS
+      description: "e.g. Python 3.12 on Ubuntu 24.04"
+    validations:
+      required: true

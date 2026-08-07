@@ -8,7 +8,7 @@ behavior, and lockfile tampering, across **npm, PyPI, Go, and Cargo**.
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue">
   <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green">
   <img alt="Runtime deps: 0" src="https://img.shields.io/badge/runtime%20deps-0-brightgreen">
-  <img alt="Tests: 133" src="https://img.shields.io/badge/tests-133%20passing-brightgreen">
+  <img alt="Tests: 136" src="https://img.shields.io/badge/tests-136%20passing-brightgreen">
   <img alt="Offline" src="https://img.shields.io/badge/network%20at%20scan-none-brightgreen">
 </p>
 
@@ -87,6 +87,56 @@ stowaway rules list
 
 Exit codes: `0` clean (or below the `--fail-on` threshold), `1` gate tripped,
 `2` usage error.
+
+## Use it as a library
+
+Stowaway is a plain Python package with a small, typed API. `scan()` returns a
+`Report` of dataclasses; the three emitters are pure functions.
+
+```python
+from stowaway.core.corpus import load_corpus
+from stowaway.core.engine import scan
+from stowaway.emitters import json_emitter
+
+# Enable high-confidence dependency-confusion checks for your namespace.
+corpus = load_corpus(internal_prefixes=("@mycorp/",))
+
+report = scan("path/to/project", corpus)
+print(report.project_score, report.priority_counts())
+
+for f in report.findings:
+    print(f.rule_id, f.package.name, f.severity, f.confidence, f.evidence.file_path)
+
+open("report.json", "w", newline="\n").write(json_emitter.emit(report))
+```
+
+More: [`examples/python_api.py`](examples/python_api.py),
+[`ci_gate.py`](examples/ci_gate.py),
+[`baseline_workflow.py`](examples/baseline_workflow.py), and
+[`emit_reports.py`](examples/emit_reports.py).
+
+## CLI reference
+
+```
+stowaway scan [PATH] [options]     scan a project directory (default: cwd)
+stowaway rules list                print the full rule catalog + FP notes
+stowaway version                   print the version
+```
+
+`scan` options:
+
+| Flag | Default | Description |
+|---|---|---|
+| `--format {json,html,sarif,all}` | `html` | Output format(s) to write |
+| `--out DIR` | `./stowaway-report` | Output directory |
+| `--fail-on {P0,P1,P2,P3}` | — | Exit `1` if any package is at or above this priority |
+| `--ecosystems LIST` | all | Comma-separated subset: `npm,pypi,go,cargo` |
+| `--internal-prefix PREFIX` | — | Internal namespace prefix (repeatable); enables high-confidence R2 |
+| `--corpus DIR` | bundled | Directory of `<ecosystem>.txt` corpus overrides |
+| `--baseline PATH` | — | Suppress findings whose fingerprint is listed in this file |
+| `--write-baseline PATH` | — | Write a baseline for all current findings, then exit `0` |
+| `--quiet` | off | Suppress the summary and progress logs |
+| `-v`, `--verbose` | off | Log scan progress to stderr (`-v` info, `-vv` debug) |
 
 ## Detection rules
 
@@ -168,7 +218,7 @@ scored 100/100). Details and reproduction steps in
 ## The popularity corpus
 
 Typosquat detection compares names against bundled per-ecosystem lists of widely
-known packages (`stowaway/data/popularity/*.txt`) — names only, no fabricated
+known packages (`src/stowaway/data/popularity/*.txt`) — names only, no fabricated
 rankings. **A stale corpus degrades typosquat recall**; the corpus is versioned,
 and you can supply your own with `--corpus DIR` (a directory containing any of
 `npm.txt`, `pypi.txt`, `go.txt`, `cargo.txt`).
@@ -176,11 +226,14 @@ and you can supply your own with `--corpus DIR` (a directory containing any of
 ## Extending
 
 Adding an ecosystem means implementing the four-method `Ecosystem` ABC
-([`stowaway/ecosystems/base.py`](stowaway/ecosystems/base.py)); adding a
+([`src/stowaway/ecosystems/base.py`](src/stowaway/ecosystems/base.py)); adding a
 behavioral rule means adding a pattern entry in
-[`stowaway/rules/behavior.py`](stowaway/rules/behavior.py). See
+[`src/stowaway/rules/behavior.py`](src/stowaway/rules/behavior.py). See
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — including the **inert-fixture policy**,
 which is a hard rule enforced by an automated guard test.
+
+Runnable [`examples/`](examples/) demonstrate both the CLI and the Python API
+against a self-contained inert sample project.
 
 ## Safety of this repository
 
@@ -213,6 +266,9 @@ to anything but the harmless marker. See [docs/THREAT_MODEL.md](docs/THREAT_MODE
 
 ## Documentation
 
+Browsable docs site: **<https://mk12002.github.io/Stowaway/>** (built from
+`docs/` with MkDocs Material).
+
 - [docs/COMPARISON.md](docs/COMPARISON.md) — how Stowaway relates to GuardDog,
   OSSGadget, Packj, SCA scanners, and the research literature.
 - [docs/CALIBRATION.md](docs/CALIBRATION.md) — real-world false-positive results
@@ -222,6 +278,31 @@ to anything but the harmless marker. See [docs/THREAT_MODEL.md](docs/THREAT_MODE
 - [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) — adding ecosystems/rules; the
   inert-fixture law.
 - [docs/VISION.md](docs/VISION.md) — what it is, who it's for, non-goals.
+- [SECURITY.md](SECURITY.md) — reporting a vulnerability; Stowaway's own
+  guarantees. [CHANGELOG.md](CHANGELOG.md) — release history.
+
+## Roadmap
+
+Stowaway is pre-1.0. Direction, roughly in priority order:
+
+- **More ecosystems** — RubyGems and Maven parsers, behind the same `Ecosystem`
+  ABC (the hourglass keeps this N+M, not N×M).
+- **Corpus tooling** — a documented, reproducible refresh path for the bundled
+  popularity lists (stale corpus degrades typosquat recall).
+- **pnpm/yaml lockfiles** — fuller support without taking on a runtime YAML
+  dependency (the zero-dep line holds).
+- **Richer structural signals** — maintainer-free heuristics for suspicious
+  version topologies and transitive-depth anomalies.
+
+Registry-metadata signals (maintainer changes, publish timestamps, download
+counts) remain **out of scope by design** — they require network access. See
+[docs/COMPARISON.md](docs/COMPARISON.md).
+
+## Citing Stowaway
+
+If you reference Stowaway in research or writing, please cite it via the
+[`CITATION.cff`](CITATION.cff) file (GitHub renders a "Cite this repository"
+button from it).
 
 ## License
 

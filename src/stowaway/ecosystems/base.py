@@ -7,6 +7,7 @@ a malformed manifest is itself worth a LOW finding, never a crash.
 
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from stowaway.core.models import (
     ScanContext,
     Severity,
 )
+
+logger = logging.getLogger(__name__)
 
 # Files larger than this are skipped with a warning (defense against
 # pathological inputs; legitimate manifests are far smaller).
@@ -55,6 +58,9 @@ def read_text_capped(path: Path, ctx: ScanContext) -> str | None:
             f"skipped {rel(path, ctx)}: path resolves outside the scan root "
             "(symlink or traversal) — refusing to read"
         )
+        # A path escaping the root is a potential attack signal, not routine —
+        # surface it at WARNING so `-v` and log aggregators catch it live.
+        logger.warning("refused read outside scan root: %s", rel(path, ctx))
         return None
     try:
         size = safe.stat().st_size
@@ -63,10 +69,12 @@ def read_text_capped(path: Path, ctx: ScanContext) -> str | None:
                 f"skipped {rel(path, ctx)}: {size} bytes exceeds the "
                 f"{MAX_FILE_BYTES}-byte cap"
             )
+            logger.debug("skipped oversized file %s (%d bytes)", rel(path, ctx), size)
             return None
         data = safe.read_bytes()
     except OSError as exc:
         ctx.warnings.append(f"skipped {rel(path, ctx)}: unreadable ({exc.__class__.__name__})")
+        logger.debug("unreadable file %s: %s", rel(path, ctx), exc.__class__.__name__)
         return None
     # utf-8-sig strips a leading BOM if present (common from Windows editors)
     # and is otherwise identical to utf-8; errors='replace' keeps malformed

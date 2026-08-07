@@ -18,7 +18,7 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Type-check
-        run: mypy stowaway
+        run: mypy
       - name: Test
         run: pytest --cov=stowaway --cov-report=term-missing
       - name: Dogfood — the CRITICAL npm fixture must trip the P0 gate
@@ -39,3 +39,29 @@ jobs:
         run: |
           stowaway scan tests/fixtures/clean-project \
             --format json --out ci-clean --fail-on P0 --quiet
+
+  build:
+    # Build the distributions once, validate them, and publish them as workflow
+    # artifacts. The release workflow rebuilds from a tag; this proves the
+    # package is always buildable on every push/PR.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist + wheel
+        run: |
+          pip install build twine
+          python -m build
+      - name: Check distribution metadata
+        run: twine check dist/*
+      - name: Verify the wheel is installable and the CLI runs
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          /tmp/venv/bin/stowaway version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/*

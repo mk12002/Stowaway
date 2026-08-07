@@ -35,7 +35,7 @@ dev = [
 # Docs-site build only (MkDocs Material). Never a runtime dependency — the
 # scanner itself stays standard-library only; see the note on `dependencies`.
 docs = [
-    "mkdocs-material>=9.5",
+    "mkdocs-material>=9.7.7",
 ]
 
 [project.scripts]

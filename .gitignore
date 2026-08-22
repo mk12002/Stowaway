@@ -13,6 +13,9 @@ dist/
 # MkDocs built site
 site/
 _site/
+
+# Research paper — kept local, not shipped (like the engineering handbook)
+paper/
 .eggs/
 wheels/
 *.whl

@@ -1,0 +1,26 @@
+{
+  "title": "Stowaway: an offline software supply-chain integrity scanner",
+  "description": "Stowaway is an offline, static, deterministic scanner that detects software supply-chain attacks with no CVE - typosquatting, dependency confusion, malicious install-time behavior, and lockfile tampering - across npm, PyPI, Go, and Cargo, with zero runtime dependencies.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "Apache-2.0",
+  "creators": [
+    { "name": "Kumar, Mohit" }
+  ],
+  "keywords": [
+    "security",
+    "software supply chain",
+    "typosquatting",
+    "dependency confusion",
+    "static analysis",
+    "SCA",
+    "SARIF"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/mk12002/Stowaway",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

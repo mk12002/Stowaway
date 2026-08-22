@@ -304,6 +304,13 @@ If you reference Stowaway in research or writing, please cite it via the
 [`CITATION.cff`](CITATION.cff) file (GitHub renders a "Cite this repository"
 button from it).
 
+Once the repository is archived on Zenodo (see [docs/RELEASING.md](docs/RELEASING.md)),
+add the DOI badge here — replace the placeholder with the concept DOI:
+
+```markdown
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
+```
+
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE).

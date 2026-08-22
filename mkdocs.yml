@@ -74,10 +74,26 @@ plugins:
 nav:
   - Home: index.md
   - Vision & scope: VISION.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Engine & walker: architecture/engine-and-walker.md
+      - Parsers (ecosystems): architecture/parsers.md
+      - Risk model: architecture/risk-model.md
+      - Emitters: architecture/emitters.md
+  - Threat model:
+      - Typosquatting (R1): threat-model/typosquatting.md
+      - Dependency confusion (R2): threat-model/dependency-confusion.md
+      - Install-hook behavior (R3): threat-model/install-hooks.md
+      - Lockfile & structure (R4/R5): threat-model/lockfile-tampering.md
+      - Stowaway's own security: THREAT_MODEL.md
+  - Benchmarks:
+      - Performance: benchmarks/performance.md
+      - Calibration (real-world FPs): CALIBRATION.md
+  - Methodology: methodology/detection-and-calibration.md
+  - Research notes: research-notes/grounding-in-the-literature.md
   - How it compares: COMPARISON.md
-  - Calibration (real-world FPs): CALIBRATION.md
-  - Threat model: THREAT_MODEL.md
   - Contributing: CONTRIBUTING.md
+  - Releasing: RELEASING.md
 
 extra:
   social:

@@ -1,0 +1,66 @@
+# Install-hook behavior (R3 / B1–B7)
+
+## The attack
+
+The most dangerous supply-chain payloads run **at install time — before you ever
+`import` the package**. A dependency's `postinstall` script (npm), `setup.py`
+body (PyPI), or `build.rs` (Cargo) executes automatically when the package is
+installed, often on a developer laptop or a CI runner with broad credentials.
+That is the moment attackers target: harvest environment variables and tokens,
+read credential files, phone home, drop a second-stage binary, or establish
+persistence.
+
+It works because **installation is code execution**, and most developers never
+read the install hooks of their transitive dependencies.
+
+## What Stowaway looks for
+
+R3 statically inspects install-script text (never executing it) for behavior
+classes, each a rule id:
+
+| Id | Behavior | Example shape |
+|---|---|---|
+| **B1** | Network at install | outbound request in an install hook |
+| **B2** | Environment harvesting | bulk read of `process.env` / `os.environ` |
+| **B3** | Credential-path access | reads of `~/.aws`, `~/.npmrc`, SSH keys, … |
+| **B4** | Obfuscation | encoded/packed source that hides intent |
+| **B5** | Payload drop | writing/decoding an executable; includes **decoded-payload magic-byte** detection (a base64 blob that decodes to an ELF/PE/Mach-O header) |
+| **B6** | Persistence gestures | cron/registry/profile modification |
+| **B7** | **Combination escalation** | two of B1/B2/B3 in the *same* script |
+| **R3-CMD** | Custom install commands | `setup.py` `cmdclass` overrides |
+
+## Calibration: why single signals are conservative
+
+Each of B1–B3 alone is frequently **innocent**: telemetry pings, a native module
+downloading a prebuilt binary, a tool reading one config value. If Stowaway
+screamed CRITICAL at every install-time network call, it would be uninstalled
+within a week. So single behavioral signals are usually **MEDIUM**, and CRITICAL
+is reserved for the **combination**:
+
+> Install-time network access **plus** bulk environment harvesting in the same
+> script is the classic exfiltration shape — B7 escalates it straight to
+> CRITICAL / P0, even though each half alone is often benign.
+
+A few behaviors are dangerous enough on their own to be
+[P0-alone](../architecture/risk-model.md) at HIGH confidence — credential-path
+access (B3), payload drop (B5), persistence (B6) — because there is no common
+benign reason for an *install hook* to do them.
+
+## The decoded-payload inspector (B5)
+
+Obfuscation often hides a binary in a base64 (or otherwise encoded) string. B5
+decodes such literals **in memory** and inspects only the **magic bytes** — the
+first few bytes that identify an executable format (ELF `\x7fELF`, PE `MZ`,
+Mach-O). It never writes or runs the decoded content. A blob that decodes to a
+harmless marker is ignored; a blob that decodes to an executable header is a
+strong payload-drop signal.
+
+## Safety of Stowaway's own repository
+
+Stowaway detects this malware; the repository contains **none**. Every fixture is
+a **benign mimic** — a `postinstall` that `console.log`s `"simulated-network-
+call"`, a base64 blob that decodes to `HARMLESS FIXTURE …` — enforced by
+`tests/test_inertness_guard.py`, which fails the build on any functional network
+code, credential read, `eval`/`exec` of decoded content, or a base64 blob that
+decodes to anything but the marker. See
+[Stowaway's own security](../THREAT_MODEL.md).
